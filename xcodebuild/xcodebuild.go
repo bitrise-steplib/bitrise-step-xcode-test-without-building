@@ -8,23 +8,17 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/bitrise-io/go-utils/v2/command"
 	"github.com/bitrise-io/go-utils/v2/log"
 	"github.com/bitrise-io/go-utils/v2/pathutil"
 	"github.com/bitrise-io/go-xcode/v2/destination"
-)
-
-const (
-	TestRepetitionNone           = "none"
-	TestRepetitionUntilFailure   = "until_failure"
-	TestRepetitionRetryOnFailure = "retry_on_failure"
+	"github.com/bitrise-io/go-xcode/v2/xcodecommand"
 )
 
 type Xcodebuild interface {
-	TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, options ...string) (string, error)
+	TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, options xcodecommand.Options) (string, error)
 }
 
 type xcodebuild struct {
@@ -32,18 +26,21 @@ type xcodebuild struct {
 	commandFactory command.Factory
 	pathProvider   pathutil.PathProvider
 	pathChecker    pathutil.PathChecker
+
+	optionDiagnosticsLogged *bool // the step retries the test run with the same options
 }
 
 func New(logger log.Logger, commandFactory command.Factory, pathProvider pathutil.PathProvider, pathChecker pathutil.PathChecker) Xcodebuild {
 	return xcodebuild{
-		commandFactory: commandFactory,
-		logger:         logger,
-		pathProvider:   pathProvider,
-		pathChecker:    pathChecker,
+		commandFactory:          commandFactory,
+		logger:                  logger,
+		pathProvider:            pathProvider,
+		pathChecker:             pathChecker,
+		optionDiagnosticsLogged: new(bool),
 	}
 }
 
-func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, opts ...string) (string, error) {
+func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, opts xcodecommand.Options) (string, error) {
 	logFile, err := x.createXcodebuildLogFile()
 	if err != nil {
 		return "", err
@@ -61,29 +58,58 @@ func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesti
 		return "", err
 	}
 
-	var (
-		destinationParam = destination.XcodebuildDestination()
-		options          = createXcodebuildOptions(
-			xctestrun,
-			onlyTesting,
-			skipTesting,
-			destinationParam,
-			testRepetitionMode,
-			maximumTestRepetitions,
-			relaunchTestsForEachRepetition,
-			outputDir,
-			opts...)
-		cmd = x.commandFactory.Create("xcodebuild", options, &command.Opts{
-			Stdout: outputWriter,
-			Stderr: outputWriter,
-			Env:    []string{"NSUnbufferedIO=YES"},
-		})
-	)
+	cmd, err := xcodecommand.TestWithoutBuilding(xcodecommand.TestWithoutBuildingParams{
+		XCTestRun:                      xctestrun,
+		Destination:                    destination.XcodebuildDestination(),
+		ResultBundlePath:               outputDir,
+		TestRepetitionMode:             xcodecommand.TestRepetitionMode(testRepetitionMode),
+		MaximumTestRepetitions:         maximumTestRepetitions,
+		RelaunchTestsForEachRepetition: relaunchTestsForEachRepetition,
+		OnlyTesting:                    onlyTesting,
+		SkipTesting:                    skipTesting,
+		AdditionalOptions:              opts,
+	})
+	if err != nil {
+		return "", err
+	}
+	x.logOptionDiagnostics(cmd)
 
-	x.logger.TDonef(cmd.PrintableCommandArgs())
-	xcodebuildErr := cmd.Run()
+	xcodebuildCmd := cmd.Create(x.commandFactory, &command.Opts{
+		Stdout: outputWriter,
+		Stderr: outputWriter,
+		Env:    []string{"NSUnbufferedIO=YES"},
+	})
+
+	x.logger.TDonef(xcodebuildCmd.PrintableCommandArgs())
+	xcodebuildErr := xcodebuildCmd.Run()
 
 	return x.handleError(xcodebuildErr, outputDir, logFile)
+}
+
+// logOptionDiagnostics logs what the command found in xcodebuild_options, once: the
+// parser's findings were logged with the inputs, and a retry rebuilds the same command.
+func (x xcodebuild) logOptionDiagnostics(cmd xcodecommand.Command) {
+	if x.optionDiagnosticsLogged != nil {
+		if *x.optionDiagnosticsLogged {
+			return
+		}
+		*x.optionDiagnosticsLogged = true
+	}
+	LogOptionDiagnostics(x.logger, cmd.Diagnostics())
+}
+
+// LogOptionDiagnostics reports findings about the xcodebuild_options input: the parser's
+// when the inputs are read, the test command's when it is assembled. A finding is a note
+// when the command line does what the user meant, and a warning when xcodebuild accepts
+// the option and does something else with it.
+func LogOptionDiagnostics(logger log.Logger, diagnostics []xcodecommand.Diagnostic) {
+	for _, d := range diagnostics {
+		if d.Informational {
+			logger.Infof("xcodebuild_options: %s", d)
+		} else {
+			logger.Warnf("xcodebuild_options: %s", d)
+		}
+	}
 }
 
 func (x xcodebuild) createXcodebuildLogFile() (*os.File, error) {
@@ -138,41 +164,6 @@ func (x xcodebuild) handleError(xcodebuildErr error, outputDir string, logFile *
 	}
 
 	return outputDir, nil
-}
-
-func createXcodebuildOptions(xctestrun string, onlyTesting, skipTesting []string, destination, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, outputDir string, opts ...string) []string {
-	options := []string{"test-without-building", "-xctestrun", xctestrun, "-destination", destination, "-resultBundlePath", outputDir}
-
-	switch testRepetitionMode {
-	case TestRepetitionUntilFailure:
-		options = append(options, "-run-tests-until-failure")
-	case TestRepetitionRetryOnFailure:
-		options = append(options, "-retry-tests-on-failure")
-	}
-	if testRepetitionMode != TestRepetitionNone {
-		options = append(options, "-test-iterations", strconv.Itoa(maximumTestRepetitions))
-	}
-	if relaunchTestsForEachRepetition {
-		options = append(options, "-test-repetition-relaunch-enabled", "YES")
-	}
-
-	if 0 < len(onlyTesting) {
-		var args []string
-		for _, identifier := range onlyTesting {
-			args = append(args, fmt.Sprintf("-only-testing:%s", identifier))
-		}
-		options = append(options, args...)
-	}
-
-	if 0 < len(skipTesting) {
-		var args []string
-		for _, identifier := range skipTesting {
-			args = append(args, fmt.Sprintf("-skip-testing:%s", identifier))
-		}
-		options = append(options, args...)
-	}
-
-	return append(options, opts...)
 }
 
 func isDirEmpty(name string) (bool, error) {

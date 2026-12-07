@@ -1,12 +1,14 @@
 # github.com/bitrise-io/go-steputils/v2 v2.0.0-alpha.55
 ## explicit; go 1.21
 github.com/bitrise-io/go-steputils/v2/export
+github.com/bitrise-io/go-steputils/v2/ruby
 github.com/bitrise-io/go-steputils/v2/stepconf
 github.com/bitrise-io/go-steputils/v2/stepenv
 github.com/bitrise-io/go-steputils/v2/testquarantine
 # github.com/bitrise-io/go-utils v1.0.13
 ## explicit; go 1.13
 github.com/bitrise-io/go-utils/errorutil
+github.com/bitrise-io/go-utils/progress
 # github.com/bitrise-io/go-utils/v2 v2.0.0-alpha.39
 ## explicit; go 1.21
 github.com/bitrise-io/go-utils/v2/command
@@ -20,13 +22,19 @@ github.com/bitrise-io/go-utils/v2/pathutil
 github.com/bitrise-io/go-utils/v2/retry
 github.com/bitrise-io/go-utils/v2/retryhttp
 github.com/bitrise-io/go-utils/v2/ziputil
-# github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.89
-## explicit; go 1.22
+# github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.97.0.20261207165757-ddd3d5372288
+## explicit; go 1.23
 github.com/bitrise-io/go-xcode/v2/destination
+github.com/bitrise-io/go-xcode/v2/errorfinder
+github.com/bitrise-io/go-xcode/v2/logio
+github.com/bitrise-io/go-xcode/v2/xcodecommand
 github.com/bitrise-io/go-xcode/v2/xcodeversion
 # github.com/davecgh/go-spew v1.1.1
 ## explicit
 github.com/davecgh/go-spew/spew
+# github.com/globocom/go-buffer/v2 v2.0.0
+## explicit; go 1.13
+github.com/globocom/go-buffer/v2
 # github.com/hashicorp/go-cleanhttp v0.5.2
 ## explicit; go 1.13
 github.com/hashicorp/go-cleanhttp
@@ -55,6 +63,17 @@ github.com/stretchr/testify/assert
 github.com/stretchr/testify/assert/yaml
 github.com/stretchr/testify/mock
 github.com/stretchr/testify/require
+# golang.org/x/crypto v0.31.0
+## explicit; go 1.20
+golang.org/x/crypto/ssh/terminal
+# golang.org/x/sys v0.28.0
+## explicit; go 1.18
+golang.org/x/sys/plan9
+golang.org/x/sys/unix
+golang.org/x/sys/windows
+# golang.org/x/term v0.27.0
+## explicit; go 1.18
+golang.org/x/term
 # gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c
 ## explicit; go 1.11
 # gopkg.in/yaml.v3 v3.0.1

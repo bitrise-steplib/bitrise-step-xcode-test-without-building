@@ -14,8 +14,8 @@ import (
 	"github.com/bitrise-io/go-utils/v2/log"
 	"github.com/bitrise-io/go-utils/v2/pathutil"
 	"github.com/bitrise-io/go-xcode/v2/destination"
+	"github.com/bitrise-io/go-xcode/v2/xcodecommand"
 	"github.com/bitrise-steplib/bitrise-step-xcode-test-without-building/xcodebuild"
-	"github.com/kballard/go-shellquote"
 )
 
 const (
@@ -71,7 +71,7 @@ type Input struct {
 type Config struct {
 	Xctestrun                      string
 	Destination                    destination.Device
-	XcodebuildOptions              []string
+	XcodebuildOptions              xcodecommand.Options
 	TestRepetitionMode             string
 	MaximumTestRepetitions         int
 	RelaunchTestsForEachRepetition bool
@@ -125,10 +125,17 @@ func (s XcodebuildTester) ProcessConfig() (*Config, error) {
 
 	stepconf.Print(input)
 
-	xcodebuildOptions, err := shellquote.Split(input.XcodebuildOptions)
-	if err != nil {
-		return nil, fmt.Errorf("provided xcodebuild options (%s) are not valid CLI parameters: %w", input.XcodebuildOptions, err)
+	if err := xcodecommand.ValidateTestRepetition(xcodecommand.TestRepetitionMode(input.TestRepetitionMode), input.MaximumTestRepetitions, input.RelaunchTestsForEachRepetition); err != nil {
+		return nil, err
 	}
+
+	xcodebuildOptions, err := xcodecommand.ParseOptions(input.XcodebuildOptions)
+	if err != nil {
+		return nil, err
+	}
+	// What the parser finds is reported here, before any xcodebuild call; the test command
+	// adds what its merge finds when it is assembled.
+	xcodebuild.LogOptionDiagnostics(s.logger, xcodebuildOptions.Diagnostics())
 
 	simulator, err := s.getSimulatorForDestination(input.Destination)
 	if err != nil {
@@ -187,7 +194,7 @@ func (s XcodebuildTester) Run(config Config) (*Result, error) {
 			config.TestRepetitionMode,
 			config.MaximumTestRepetitions,
 			config.RelaunchTestsForEachRepetition,
-			config.XcodebuildOptions...)
+			config.XcodebuildOptions)
 	}
 
 	outputDir, err := runTests()

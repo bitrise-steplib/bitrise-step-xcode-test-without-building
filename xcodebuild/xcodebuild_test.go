@@ -40,7 +40,7 @@ func TestTestConfiguration(t *testing.T) {
 		"target6/testClass1/testFunction",
 	}
 
-	_, err := xcbuild.TestWithoutBuilding("test.xctestrun", onlyTesting, skipTesting, device, "none", 0, false)
+	_, err := xcbuild.TestWithoutBuilding("test.xctestrun", onlyTesting, skipTesting, device, "none", 0, false, nil)
 	require.NoError(t, err)
 
 	pathProviderMock.AssertExpectations(t)
