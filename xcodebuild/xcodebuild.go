@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/bitrise-io/go-utils/v2/command"
@@ -19,7 +18,7 @@ import (
 )
 
 type Xcodebuild interface {
-	TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, options ...string) (string, error)
+	TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, options xcodecommand.Options) (string, error)
 }
 
 type xcodebuild struct {
@@ -41,7 +40,7 @@ func New(logger log.Logger, commandFactory command.Factory, pathProvider pathuti
 	}
 }
 
-func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, opts ...string) (string, error) {
+func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesting []string, destination destination.Device, testRepetitionMode string, maximumTestRepetitions int, relaunchTestsForEachRepetition bool, opts xcodecommand.Options) (string, error) {
 	logFile, err := x.createXcodebuildLogFile()
 	if err != nil {
 		return "", err
@@ -73,7 +72,7 @@ func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesti
 	if err != nil {
 		return "", err
 	}
-	x.logOptionDiagnostics(cmd, opts)
+	x.logOptionDiagnostics(cmd)
 
 	xcodebuildCmd := cmd.Create(x.commandFactory, &command.Opts{
 		Stdout: outputWriter,
@@ -87,19 +86,28 @@ func (x xcodebuild) TestWithoutBuilding(xctestrun string, onlyTesting, skipTesti
 	return x.handleError(xcodebuildErr, outputDir, logFile)
 }
 
-// logOptionDiagnostics logs what the command's merge found in xcodebuild_options, once: the
+// logOptionDiagnostics logs what the command found in xcodebuild_options, once: the
 // parser's findings were logged with the inputs, and a retry rebuilds the same command.
-func (x xcodebuild) logOptionDiagnostics(cmd xcodecommand.Command, opts []string) {
+func (x xcodebuild) logOptionDiagnostics(cmd xcodecommand.Command) {
 	if x.optionDiagnosticsLogged != nil {
 		if *x.optionDiagnosticsLogged {
 			return
 		}
 		*x.optionDiagnosticsLogged = true
 	}
-	reported := xcodecommand.ParseAdditionalOptions(opts).Diagnostics()
-	for _, d := range cmd.Diagnostics() {
-		if !slices.Contains(reported, d) {
-			x.logger.Warnf("xcodebuild_options: %s", d)
+	LogOptionDiagnostics(x.logger, cmd.Diagnostics())
+}
+
+// LogOptionDiagnostics reports findings about the xcodebuild_options input: the parser's
+// when the inputs are read, the test command's when it is assembled. A finding is a note
+// when the command line does what the user meant, and a warning when xcodebuild accepts
+// the option and does something else with it.
+func LogOptionDiagnostics(logger log.Logger, diagnostics []xcodecommand.Diagnostic) {
+	for _, d := range diagnostics {
+		if d.Informational {
+			logger.Infof("xcodebuild_options: %s", d)
+		} else {
+			logger.Warnf("xcodebuild_options: %s", d)
 		}
 	}
 }

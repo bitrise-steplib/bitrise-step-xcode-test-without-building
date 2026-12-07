@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_GivenStep_WhenProcessConfig_ThenSplitsAdditionalOptions(t *testing.T) {
+func Test_GivenStep_WhenProcessConfig_ThenParsesAdditionalOptions(t *testing.T) {
 	// Given
 	step, testingMocks := createStepAndMocks(t)
 
@@ -59,7 +59,7 @@ func Test_GivenStep_WhenProcessConfig_ThenSplitsAdditionalOptions(t *testing.T) 
 
 	// Then
 	require.NoError(t, err)
-	require.Equal(t, []string{"-parallel-testing-enabled", "YES"}, config.XcodebuildOptions)
+	require.Equal(t, []string{"-parallel-testing-enabled", "YES"}, config.XcodebuildOptions.Args())
 	require.Equal(t, onlyTesting, config.OnlyTesting)
 	require.Equal(t, skipTesting, config.SkipTesting)
 }
@@ -165,7 +165,7 @@ func Test_GivenStep_WhenXcodebuildFailsOnAutomaticRetryReason_ThenXcodebuildComm
 	// Given
 	step, testingMocks := createStepAndMocks(t)
 
-	testingMocks.xcodebuild.On("TestWithoutBuilding", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("", &xcodebuild.XcodebuildError{Log: "Test runner never began executing tests after launching."})
+	testingMocks.xcodebuild.On("TestWithoutBuilding", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("", &xcodebuild.XcodebuildError{Log: "Test runner never began executing tests after launching."})
 	testingMocks.logger.On("Println").Return()
 	testingMocks.logger.On("Infof", mock.Anything).Return()
 	testingMocks.logger.On("Warnf", mock.Anything, mock.Anything).Return()

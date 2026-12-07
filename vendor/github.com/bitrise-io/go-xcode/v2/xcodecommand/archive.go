@@ -11,8 +11,7 @@ type ArchiveParams struct {
 	ArchivePath       string
 	Clean             bool // run clean first
 	Authentication    *Authentication
-	AdditionalOptions []string // the step's xcodebuild_options, shell-split
-	Validation        Validation
+	AdditionalOptions Options // the step's xcodebuild_options, from ParseOptions
 }
 
 // Archive renders params into an archive Command.
@@ -29,5 +28,10 @@ func Archive(params ArchiveParams) (Command, error) {
 	opts = appendValue(opts, "-archivePath", params.ArchivePath)
 	opts = appendAuthentication(opts, params.Authentication)
 
-	return assemble(opts, params.AdditionalOptions, archivePolicy, params.Validation)
+	return assemble(opts, params.AdditionalOptions, archivePolicy)
+}
+
+var archivePolicy = actionPolicy{
+	name:       ActionArchive,
+	rejections: []rejection{modeSwitching, silentLog, testOnly},
 }

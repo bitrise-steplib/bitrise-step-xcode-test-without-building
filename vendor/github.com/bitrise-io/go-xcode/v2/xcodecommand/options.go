@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	shellquote "github.com/kballard/go-shellquote"
 )
@@ -20,38 +21,16 @@ const (
 	UserDefault              // -UseModernBuildSystem=YES
 	BuildSetting             // CODE_SIGNING_ALLOWED=NO
 	Action                   // clean, build, archive, ...
-	Unknown                  // fits no form; Name holds it verbatim
-)
-
-// issue says why an argument was kept as Unknown; Options.Diagnostics turns it into a message.
-type issue int
-
-const (
-	noIssue             issue = iota
-	emptyArgument             // "" from an env var that expanded to nothing
-	quotedFlagWithValue       // "-destination generic/platform=iOS": xcodebuild takes it as a user default
-	quotedFlag                // "-sdk macosx": xcodebuild refuses it
-	invalidFlag               // "-", "-=x"
-	colonWithoutValue         // "-only-testing:"
-	missingValue              // "-destination" as the last argument
-	bareWord                  // "Distribution" from an unquoted CODE_SIGN_IDENTITY=Apple Distribution
+	Unknown                  // fits no form; Name holds it verbatim, and xcodebuild fails on it with its own message
 )
 
 // Option is one xcodebuild argument, parsed from user input or derived from params.
 type Option struct {
-	Kind  Kind
-	Name  string
-	Value string
-	issue issue // why an Unknown option was not parsed
-}
-
-// Key identifies the option when merging: the flag, the build setting name or the
-// action. A user default keys as "-name=", so -flag=value never collides with -flag value.
-func (o Option) Key() string {
-	if o.Kind == UserDefault {
-		return o.Name + "="
-	}
-	return o.Name
+	Kind     Kind
+	Name     string
+	Value    string
+	tookFlag bool // a value flag that took the next flag as its value, as xcodebuild does
+	fallback bool // a Step default, marked by appendDefault: a copy in the additional options replaces it
 }
 
 // String renders the option as it appears on the command line.
@@ -86,6 +65,15 @@ func (opts Options) Args() []string {
 	return args
 }
 
+// sets says whether a copy of o, the same form of the same flag or build setting, is among
+// the options. Another form is no copy: "-destination=x" is a user default xcodebuild
+// ignores, "-quiet YES" and "-quiet:YES" are arguments it refuses. A copy that took the
+// next flag as its value does not count either: it is a mistake the parser reports, and
+// leaving o in place lets xcodebuild refuse the repeat.
+func (opts Options) sets(o Option) bool {
+	return slices.ContainsFunc(opts, func(u Option) bool { return u.Kind == o.Kind && u.Name == o.Name && !u.tookFlag })
+}
+
 // Filter returns the options for which keep is true, in order.
 func (opts Options) Filter(keep func(Option) bool) Options {
 	var kept Options
@@ -103,11 +91,8 @@ var (
 	// Not generic/platform=iOS: "/" is not a setting name, that is a -destination value.
 	buildSettingPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	// -quiet, -only-testing, -test-repetition-relaunch-enabled, -UseModernBuildSystem;
-	// not "-", "-=x" or "-destination generic/platform=iOS" quoted as one argument.
+	// not "-" or "-:x", nor "-sdk macosx" quoted as one argument.
 	flagNamePattern = regexp.MustCompile(`^-[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-	// "-destination generic/platform=iOS" as one argument: a flag, a space, then a value
-	// containing "=". xcodebuild reads the whole thing as a user default and ignores it.
-	flagQuotedWithValue = regexp.MustCompile(`^-[A-Za-z0-9][A-Za-z0-9_.-]*\s+[^=:\s][^=]*=`)
 )
 
 // freeFormValueFlags always take the next argument: their value may look like a build
@@ -126,42 +111,29 @@ var freeFormValueFlags = []string{
 	"-resultStreamPath", "-localizationPath", "-importPath", "-codesizeProfileOutputDir", "-test-enumeration-output-path",
 }
 
-// SplitAdditionalOptions splits the xcodebuild_options input into arguments with POSIX
-// shell rules, as the steps always have: quotes group a value that contains spaces.
-func SplitAdditionalOptions(input string) ([]string, error) {
+// ParseOptions reads the xcodebuild_options input. It splits the input with POSIX shell
+// rules, as the steps always have (quotes group a value that contains spaces), and reads
+// the arguments as xcodebuild does. Only a quoting error fails: whatever fits no form is
+// kept verbatim as Unknown, so the command line stays as the user wrote it and xcodebuild
+// refuses it with its own message.
+func ParseOptions(input string) (Options, error) {
 	args, err := shellquote.Split(input)
 	if err != nil {
 		return nil, fmt.Errorf("xcodebuild_options %q cannot be split like a shell command line: %w", input, err)
 	}
-	return args, nil
+	return parse(args), nil
 }
 
-// ParseAdditionalOptions turns shell-split xcodebuild arguments into typed Options.
-// Whatever fits no form is kept verbatim as Unknown, so the command line stays as the
-// user wrote it and xcodebuild refuses it with its own message; Options.Diagnostics
-// says why.
-func ParseAdditionalOptions(args []string) Options {
+// parse turns shell-split arguments into typed Options. Whatever fits no form is kept
+// verbatim as Unknown, so the command line stays as the user wrote it.
+func parse(args []string) Options {
 	var opts Options
-
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-
 		switch {
-		case strings.TrimSpace(arg) == "":
-			// "" (an env var that expanded to nothing): xcodebuild sees an unknown build action
-			opts = append(opts, Option{Kind: Unknown, Name: arg, issue: emptyArgument})
-		case strings.HasPrefix(arg, "-") && flagQuotedWithValue.MatchString(arg):
-			// "-destination generic/platform=iOS" as one argument: xcodebuild reads it as a user
-			// default named "destination generic/platform" and ignores it; the step's own
-			// -destination wins. Kept verbatim, as xcodebuild takes it.
-			opts = append(opts, Option{Kind: Unknown, Name: arg, issue: quotedFlagWithValue})
 		case strings.HasPrefix(arg, "-"):
 			// -quiet | -destination id=SIM | -only-testing:AppTests | -UseModernBuildSystem=NO
-			opt, consumed, why := parseFlag(args[i:])
-			if why != noIssue {
-				opts = append(opts, Option{Kind: Unknown, Name: arg, issue: why})
-				continue
-			}
+			opt, consumed := parseFlag(args[i:])
 			opts = append(opts, opt)
 			i += consumed - 1 // a flag with a value used two arguments
 		case buildSettingPattern.MatchString(arg):
@@ -172,18 +144,19 @@ func ParseAdditionalOptions(args []string) Options {
 			// clean
 			opts = append(opts, Option{Kind: Action, Name: arg})
 		default:
-			// "Distribution" from an unquoted CODE_SIGN_IDENTITY=Apple Distribution
-			opts = append(opts, Option{Kind: Unknown, Name: arg, issue: bareWord})
+			// "" from an env var that expanded to nothing, "Distribution" from an unquoted
+			// CODE_SIGN_IDENTITY=Apple Distribution: xcodebuild fails on an unknown build action
+			opts = append(opts, Option{Kind: Unknown, Name: arg})
 		}
 	}
-
 	return opts
 }
 
-// parseFlag classifies args[0] (a "-" argument) and reports how many arguments it used;
-// an issue other than noIssue means it is malformed.
-func parseFlag(args []string) (opt Option, consumed int, why issue) {
+// parseFlag classifies args[0] (a "-" argument) and reports how many arguments it used.
+// What xcodebuild refuses comes back as Unknown.
+func parseFlag(args []string) (Option, int) {
 	flag := args[0]
+	unknown := Option{Kind: Unknown, Name: flag}
 
 	// The first of "=" and ":" splits name from value; values may contain spaces:
 	//   -UseModernBuildSystem=NO                  -> name -UseModernBuildSystem, value NO
@@ -191,42 +164,46 @@ func parseFlag(args []string) (opt Option, consumed int, why issue) {
 	//   -only-testing:Suite/test=1                -> name -only-testing, value Suite/test=1
 	//   -only-testing:Pulley ManagerTests         -> name -only-testing, value Pulley ManagerTests
 	//   -quiet                                    -> name -quiet, no value
-	name, value := flag, ""
-	if sep := strings.IndexAny(flag, "=:"); sep > 0 {
-		name, value = flag[:sep], flag[sep+1:]
-	}
-	if strings.ContainsAny(name, " \t") {
-		// "-sdk macosx" quoted as one argument: xcodebuild refuses it
-		return Option{}, 0, quotedFlag
-	}
-	if !flagNamePattern.MatchString(name) {
-		// "-", "-=x"
-		return Option{}, 0, invalidFlag
+	name, sep, value := flag, byte(0), ""
+	if i := strings.IndexAny(flag, "=:"); i > 0 {
+		name, sep, value = flag[:i], flag[i], flag[i+1:]
 	}
 
 	switch {
-	case len(name) < len(flag) && flag[len(name)] == '=':
-		// -UseModernBuildSystem=NO (an empty value is fine: -IDEFoo=)
-		return Option{Kind: UserDefault, Name: name, Value: value}, 1, noIssue
-	case len(name) < len(flag):
-		// -only-testing:AppTests; "-only-testing:" alone names no test
+	case sep == '=':
+		// -UseModernBuildSystem=NO (an empty value is fine: -IDEFoo=). "-destination
+		// generic/platform=iOS" quoted as one argument lands here too: xcodebuild reads it as
+		// a user default named "destination generic/platform" and ignores it.
+		return Option{Kind: UserDefault, Name: name, Value: value}, 1
+	case strings.IndexFunc(name, unicode.IsSpace) >= 0 || !flagNamePattern.MatchString(name):
+		// "-sdk macosx" quoted as one argument, "-", "-:x": xcodebuild refuses it
+		return unknown, 1
+	case sep == ':':
+		// -only-testing:AppTests; "-only-testing:" alone names no test, and xcodebuild refuses it
 		if value == "" {
-			return Option{}, 0, colonWithoutValue
+			return unknown, 1
 		}
-		return Option{Kind: ColonOption, Name: name, Value: value}, 1, noIssue
+		return Option{Kind: ColonOption, Name: name, Value: value}, 1
 	case slices.Contains(freeFormValueFlags, flag):
 		// -destination platform=iOS Simulator,name=iPhone 15: the next argument is the value
-		// even though it looks like a build setting
-		if len(args) < 2 {
-			return Option{}, 0, missingValue
+		// even though it looks like a build setting. A flag is taken as the value too, as
+		// xcodebuild does ("-derivedDataPath -quiet" writes derived data to ./-quiet and
+		// drops the switch). Only -destination checks its argument and refuses a flag, and
+		// every flag refuses to be the last argument ("requires an argument"). Verified on
+		// Xcode 26.5 and 27.0.
+		switch {
+		case len(args) < 2 || (flag == "-destination" && strings.HasPrefix(args[1], "-")):
+			return unknown, 1
+		case strings.HasPrefix(args[1], "-"):
+			return Option{Kind: ValueOption, Name: flag, Value: args[1], tookFlag: true}, 2
 		}
-		return Option{Kind: ValueOption, Name: flag, Value: args[1]}, 2, noIssue
+		return Option{Kind: ValueOption, Name: flag, Value: args[1]}, 2
 	case len(args) > 1 && looksLikeValue(args[1]):
 		// -packageAuthorizationProvider netrc: a bare word after a flag is its value
-		return Option{Kind: ValueOption, Name: flag, Value: args[1]}, 2, noIssue
+		return Option{Kind: ValueOption, Name: flag, Value: args[1]}, 2
 	default:
 		// -quiet, -skipMacroValidation -quiet, -verbose ARCHS=arm64, -parallelizeTargets clean
-		return Option{Kind: Switch, Name: flag}, 1, noIssue
+		return Option{Kind: Switch, Name: flag}, 1
 	}
 }
 

@@ -23,7 +23,9 @@ func (c Command) Args() []string {
 	return slices.Clone(c.args)
 }
 
-// Diagnostics lists what the constructor found in the additional options.
+// Diagnostics lists what the command found in the additional options: what its policy
+// refuses, and what became of each option next to the command's own. The parser's findings
+// are not here; a step logs Options.Diagnostics with its inputs.
 func (c Command) Diagnostics() []Diagnostic {
 	return slices.Clone(c.diagnostics)
 }
@@ -33,19 +35,11 @@ func (c Command) Create(factory command.Factory, opts *command.Opts) command.Com
 	return factory.Create(toolName, c.Args(), opts)
 }
 
-// assemble parses and merges the additional options over the derived ones, then lints
-// what the two decided.
-func assemble(derived Options, additional []string, policy actionPolicy, validation Validation) (Command, error) {
-	user := ParseAdditionalOptions(additional)
-	merged, collisions := merge(derived, user, policy)
-	diagnostics := lint(user, derived, collisions, policy)
-	if validation == Fail {
-		if err := firstFailure(diagnostics); err != nil {
-			return Command{}, err
-		}
-	}
-
-	return Command{args: merged.Args(), diagnostics: diagnostics}, nil
+// assemble merges the step's additional options over the derived flags and lints the
+// result.
+func assemble(derived, user Options, policy actionPolicy) (Command, error) {
+	merged := merge(derived, user)
+	return Command{args: merged.Args(), diagnostics: lint(merged, policy)}, nil
 }
 
 // projectOptions are the flags every scheme-building action shares.
@@ -62,7 +56,7 @@ func (p projectOptions) options() Options {
 	opts := containerOptions(p.projectPath)
 	opts = appendValue(opts, "-scheme", p.scheme)
 	opts = appendValue(opts, "-configuration", p.configuration)
-	opts = appendValue(opts, "-destination", p.destination)
+	opts = appendDefault(opts, "-destination", p.destination)
 	opts = appendValue(opts, "-xcconfig", p.xcconfigPath)
 	opts = appendValue(opts, "-sdk", p.sdk)
 	return opts
@@ -94,6 +88,16 @@ func appendValue(opts Options, flag, value string) Options {
 		return opts
 	}
 	return append(opts, Option{Kind: ValueOption, Name: flag, Value: value})
+}
+
+// appendDefault adds a value flag the Step sets on its own, which a copy in the additional
+// options replaces: the build family's -destination, as steps-xcode-archive dropped its
+// own for the user's. Any other derived flag stays next to the user's copy; see merge.
+func appendDefault(opts Options, flag, value string) Options {
+	if value == "" {
+		return opts
+	}
+	return append(opts, Option{Kind: ValueOption, Name: flag, Value: value, fallback: true})
 }
 
 func appendAuthentication(opts Options, auth *Authentication) Options {

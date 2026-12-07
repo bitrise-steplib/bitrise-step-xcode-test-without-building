@@ -5,7 +5,7 @@ go 1.23
 require (
 	github.com/bitrise-io/go-steputils/v2 v2.0.0-alpha.55
 	github.com/bitrise-io/go-utils/v2 v2.0.0-alpha.39
-	github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.88.0.20260927082204-d14eb916e026
+	github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.93.0.20261111163521-777bb1467e78
 	github.com/stretchr/testify v1.10.0
 )
 

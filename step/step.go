@@ -71,7 +71,7 @@ type Input struct {
 type Config struct {
 	Xctestrun                      string
 	Destination                    destination.Device
-	XcodebuildOptions              []string
+	XcodebuildOptions              xcodecommand.Options
 	TestRepetitionMode             string
 	MaximumTestRepetitions         int
 	RelaunchTestsForEachRepetition bool
@@ -129,15 +129,13 @@ func (s XcodebuildTester) ProcessConfig() (*Config, error) {
 		return nil, err
 	}
 
-	xcodebuildOptions, err := xcodecommand.SplitAdditionalOptions(input.XcodebuildOptions)
+	xcodebuildOptions, err := xcodecommand.ParseOptions(input.XcodebuildOptions)
 	if err != nil {
 		return nil, err
 	}
 	// What the parser finds is reported here, before any xcodebuild call; the test command
 	// adds what its merge finds when it is assembled.
-	for _, d := range xcodecommand.ParseAdditionalOptions(xcodebuildOptions).Diagnostics() {
-		s.logger.Warnf("xcodebuild_options: %s", d)
-	}
+	xcodebuild.LogOptionDiagnostics(s.logger, xcodebuildOptions.Diagnostics())
 
 	simulator, err := s.getSimulatorForDestination(input.Destination)
 	if err != nil {
@@ -196,7 +194,7 @@ func (s XcodebuildTester) Run(config Config) (*Result, error) {
 			config.TestRepetitionMode,
 			config.MaximumTestRepetitions,
 			config.RelaunchTestsForEachRepetition,
-			config.XcodebuildOptions...)
+			config.XcodebuildOptions)
 	}
 
 	outputDir, err := runTests()
