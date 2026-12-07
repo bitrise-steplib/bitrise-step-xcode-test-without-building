@@ -4,8 +4,8 @@ github.com/bitrise-io/go-utils v1.0.13 h1:1QENhTS/JlKH9F7+/nB+TtbTcor6jGrE6cQ4CJ
 github.com/bitrise-io/go-utils v1.0.13/go.mod h1:ZY1DI+fEpZuFpO9szgDeICM4QbqoWVt0RSY3tRI1heY=
 github.com/bitrise-io/go-utils/v2 v2.0.0-alpha.39 h1:QbWclC8fOI9rho//WXZFXmcbho+FPoL8FegL+/JR27o=
 github.com/bitrise-io/go-utils/v2 v2.0.0-alpha.39/go.mod h1:5Z/vkUZ2BIY7IAVlMGns3ypRjd+J872YBSCJaLWVo/U=
-github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.93.0.20261207163447-af3915632db5 h1:sChdck61SrfsBjFGmhwv2YXlXVbitHHACkjekJ7HrZI=
-github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.93.0.20261207163447-af3915632db5/go.mod h1:EtkQs9saLPKXEUZ74aNJcXOalwrKKH11XAnXENNjDt0=
+github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.97.0.20261207165757-ddd3d5372288 h1:lMuo7mMmCpQLAg4h5hWdqHmXz4oOTbTt8JJEeZ7agkE=
+github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.97.0.20261207165757-ddd3d5372288/go.mod h1:LXBXfDcoynHqK3CthYT3+XJdb2ojbWVguGcCo4A/ISY=
 github.com/creack/pty v1.1.9/go.mod h1:oKZEueFk5CKHvIhNR5MUki03XCEU+Q6VDXinZuGJ33E=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
