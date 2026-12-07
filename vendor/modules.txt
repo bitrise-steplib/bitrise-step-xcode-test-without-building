@@ -22,7 +22,7 @@ github.com/bitrise-io/go-utils/v2/pathutil
 github.com/bitrise-io/go-utils/v2/retry
 github.com/bitrise-io/go-utils/v2/retryhttp
 github.com/bitrise-io/go-utils/v2/ziputil
-# github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.93.0.20261111163521-777bb1467e78
+# github.com/bitrise-io/go-xcode/v2 v2.0.0-alpha.93.0.20261207130343-593c3b0df0e2
 ## explicit; go 1.23
 github.com/bitrise-io/go-xcode/v2/destination
 github.com/bitrise-io/go-xcode/v2/errorfinder
